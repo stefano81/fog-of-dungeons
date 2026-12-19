@@ -11,7 +11,9 @@
 
   Design notes (see the roadmap discussion):
   - die type is identified by the polygon silhouette: d4 triangle, d6 square,
-    d8 diamond, d10 kite, d12 pentagon, d20 hexagon, d100 two kites;
+    d8 diamond, d10 kite, d12 pentagon, d20 hexagon; the d100 is rolled and
+    shown as its two components, a d10 pair: tens (00-90) + units (0-9),
+    with 00+0 counting as 100;
   - a roll is NdX+M: count + modifier, formula shown, individual results
     and total;
   - animation is deliberately "stupid 2D": CSS keyframes only, numbers
@@ -176,6 +178,8 @@
     font-size: .75rem; color: #000;
   }
   .die_btn svg { width: 100%; height: auto; }
+  .pair_icons { display: flex; width: 100%; gap: 2px; }
+  .pair_icons svg { min-width: 0; }
   .die_btn.sel { background: rgba(0, 0, 0, 0.2); }
 
   .row { display: flex; align-items: center; gap: 4px; }
@@ -192,15 +196,13 @@
     display: flex; flex-wrap: wrap; gap: 8px;
     min-height: 60px; margin-top: 8px;
   }
-  .die { width: 56px; height: 56px; }
-  .die svg, .die_btn svg, #quick_icon svg { display: block; }
+  .die { display: flex; width: 56px; height: 56px; }
+  .die.pair { width: auto; gap: 2px; }
+  .die svg { width: 56px; height: 56px; flex: none; }
   .die svg polygon, .die svg rect,
   .die_btn svg polygon, .die_btn svg rect,
   #quick_icon svg polygon, #quick_icon svg rect {
     fill: #fffdf5; stroke: #333; stroke-width: 4;
-  }
-  .die svg polygon.over, .die_btn svg polygon.over, #quick_icon svg polygon.over {
-    stroke: wheat; /* fake overlap edge on the d100 double kite */
   }
   .die svg text, #quick_icon svg text {
     fill: #222; font-weight: bold; font-family: sans-serif;
@@ -257,7 +259,8 @@
     box-shadow: 0 2px 8px rgba(0,0,0,.4);
   }
   #quick_roll:disabled { opacity: .6; cursor: default; }
-  #quick_icon { display: block; width: 70%; height: 70%; margin: 15% 0 0 15%; }
+  #quick_icon { display: flex; width: 70%; height: 70%; margin: 15% 0 0 15%; }
+  #quick_icon svg { width: 100%; height: 100%; min-width: 0; }
   #quick_badge {
     position: absolute; top: -6px; right: -6px;
     background: #161680; color: #fff; border-radius: 1em;
@@ -408,19 +411,13 @@ const DICE = {
   10:  { poly: '50,4 96,38 50,96 4,38', ty: 52 },
   12:  { poly: '50,4 96,38 78,96 22,96 4,38', ty: 56 },
   20:  { poly: '28,4 72,4 96,50 72,96 28,96 4,50', ty: 50 },
-  100: { double: ['50,4 92,42 50,96 8,42', '50,96 8,58 50,4 92,58'], ty: 50 },
 };
 
 function dieSVG(sides, value) {
   const d = DICE[sides];
-  let shape;
-  if (d.rect) {
-    shape = '<rect x="8" y="8" width="84" height="84" rx="10"/>';
-  } else if (d.double) {
-    shape = `<polygon points="${d.double[0]}"/><polygon class="over" points="${d.double[1]}"/>`;
-  } else {
-    shape = `<polygon points="${d.poly}"/>`;
-  }
+  const shape = d.rect
+    ? '<rect x="8" y="8" width="84" height="84" rx="10"/>'
+    : `<polygon points="${d.poly}"/>`;
   let text = '';
   if (value != null) {
     const len = String(value).length;
@@ -429,6 +426,14 @@ function dieSVG(sides, value) {
   }
   const label = value == null ? `d${sides}` : `d${sides} showing ${value}`;
   return `<svg viewBox="0 0 100 100" role="img" aria-label="${label}">${shape}${text}</svg>`;
+}
+
+// Icon markup for a die type. The d100 is represented by its two
+// components: a pair of d10 kites.
+function iconsHTML(sides) {
+  return sides === 100
+    ? dieSVG(10, null) + dieSVG(10, null)
+    : dieSVG(sides, null);
 }
 
 let selected = 20;
@@ -448,11 +453,14 @@ for (const s of SIDES) {
   b.className = 'die_btn' + (s === selected ? ' sel' : '');
   b.dataset.sides = s;
   b.title = s === 100 ? 'd100 (percentile)' : `d${s}`;
-  b.innerHTML = dieSVG(s, null) + `<span>${s === 100 ? 'd%' : 'd' + s}</span>`;
+  const icons = s === 100
+    ? `<span class="pair_icons">${iconsHTML(s)}</span>`
+    : iconsHTML(s);
+  b.innerHTML = icons + `<span>${s === 100 ? 'd%' : 'd' + s}</span>`;
   b.addEventListener('click', () => {
     selected = s;
     selector.querySelectorAll('.die_btn').forEach((x) => x.classList.toggle('sel', x === b));
-    $('quick_icon').innerHTML = dieSVG(selected, null);
+    $('quick_icon').innerHTML = iconsHTML(selected);
   });
   selector.appendChild(b);
 }
@@ -464,6 +472,32 @@ function clamp(input, delta) {
 $('count_dec').addEventListener('click', () => clamp(countInput, -1));
 $('count_inc').addEventListener('click', () => clamp(countInput, +1));
 
+// One rolled die. A d100 is a pair of d10s: tens (00-90) + units (0-9),
+// with 00+0 counting as 100. Each face carries its final label, a
+// placeholder for the first frame, and a cycle function that produces a
+// random label for the slot-machine animation while tumbling.
+function rollDie() {
+  if (selected === 100) {
+    const tens = Math.floor(Math.random() * 10);
+    const units = Math.floor(Math.random() * 10);
+    return {
+      faces: [
+        { sides: 10, label: String(tens * 10).padStart(2, '0'), ph: '00',
+          cycle: () => String(Math.floor(Math.random() * 10) * 10).padStart(2, '0') },
+        { sides: 10, label: String(units), ph: '0',
+          cycle: () => String(Math.floor(Math.random() * 10)) },
+      ],
+      value: (tens === 0 && units === 0) ? 100 : tens * 10 + units,
+    };
+  }
+  const value = 1 + Math.floor(Math.random() * selected);
+  return {
+    faces: [{ sides: selected, label: String(value), ph: '1',
+              cycle: () => String(1 + Math.floor(Math.random() * selected)) }],
+    value,
+  };
+}
+
 function roll() {
   if (rolling) return;
   rolling = true;
@@ -474,41 +508,48 @@ function roll() {
   const m = Math.min(10, Math.max(-10, Math.round(+modInput.value) || 0));
   modInput.value = m;
 
-  const results = Array.from({ length: n }, () => 1 + Math.floor(Math.random() * selected));
+  const dice = Array.from({ length: n }, rollDie);
+  const results = dice.map((die) => die.value);
 
   const area = $('dice_area');
   $('dice_total').hidden = true;
   area.innerHTML = '';
-  const els = results.map((v, i) => {
+  const els = dice.map((die, i) => {
     const el = document.createElement('div');
-    el.className = 'die rolling';
+    el.className = 'die rolling' + (die.faces.length > 1 ? ' pair' : '');
     el.style.animationDelay = (i * 0.12) + 's';
-    el.innerHTML = dieSVG(selected, REDUCED ? v : 1);
+    el.setAttribute('role', 'img');
+    el.innerHTML = die.faces.map((f) => dieSVG(f.sides, REDUCED ? f.label : f.ph)).join('');
     area.appendChild(el);
     return el;
   });
 
-  const settle = (el, v) => {
+  const settle = (el, die) => {
     el.classList.remove('rolling');
-    el.innerHTML = dieSVG(selected, v);
+    el.innerHTML = die.faces.map((f) => dieSVG(f.sides, f.label)).join('');
+    el.setAttribute('aria-label', `d${selected} showing ${die.value}`);
     el.classList.add('land');
-    if (v === selected) el.classList.add('crit');
-    if (v === 1) el.classList.add('fail');
+    const best = selected === 100 ? 100 : selected;
+    if (die.value === best) el.classList.add('crit');
+    if (die.value === 1) el.classList.add('fail');
   };
 
   if (REDUCED) {
-    els.forEach((el, i) => settle(el, results[i]));
+    els.forEach((el, i) => settle(el, dice[i]));
     finish(results, m);
     return;
   }
 
-  const timers = els.map((el) => setInterval(() => {
-    el.querySelector('text').textContent = 1 + Math.floor(Math.random() * selected);
-  }, 75));
+  const timers = els.map((el, i) => {
+    const texts = el.querySelectorAll('text');
+    return setInterval(() => {
+      dice[i].faces.forEach((f, j) => { texts[j].textContent = f.cycle(); });
+    }, 75);
+  });
 
   els.forEach((el, i) => setTimeout(() => {
     clearInterval(timers[i]);
-    settle(el, results[i]);
+    settle(el, dice[i]);
   }, 620 + i * 120));
 
   setTimeout(() => finish(results, m), 620 + (n - 1) * 120 + 450);
