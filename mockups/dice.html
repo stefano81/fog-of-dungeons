@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="en">
+<head>
+<!--
+  Static UX mockup of the "dice" sidebar tab.
+
+  Self-contained: no build, no server, no state, no external asset.
+  Styles are trimmed copies of go/ui/shared.css and go/ui/master.css so the
+  sketch matches the current master UI. Only the dice tab, the quick-roll
+  button and the player toast are interactive; everything else is backdrop.
+
+  Design notes (see the roadmap discussion):
+  - die type is identified by the polygon silhouette: d4 triangle, d6 square,
+    d8 diamond, d10 kite, d12 pentagon, d20 hexagon, d100 two kites;
+  - a roll is NdX+M: count + modifier, formula shown, individual results
+    and total;
+  - animation is deliberately "stupid 2D": CSS keyframes only, numbers
+    cycling slot-machine style while the die tumbles, squash on landing,
+    staggered per die;
+  - nat-max gets a gold flourish, natural 1 a desaturated red;
+  - the tab icon in the sidebar rail carries a badge with the last total;
+  - players see a toast (mocked on the right);
+  - history keeps the last 5 rolls.
+-->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fog of Dungeons — dice tab sketch</title>
+<style>
+  /* --- trimmed from shared.css / master.css --- */
+  body { margin: 0; }
+  label { user-select: none; }
+  button { cursor: pointer; }
+  button > svg { vertical-align: middle; }
+  input[type='text'], input[type='number'] {
+    padding: 2px 5px;
+    border-radius: 7px;
+    border-style: ridge;
+    box-sizing: border-box;
+  }
+  .align_right { text-align: right; }
+
+  .side_bar_page {
+    --sidebar-open: 18em;
+    --marker-size: 3rem;
+    --sidebar-closed: var(--marker-size);
+    --sidebar-border: 5px;
+    --sidebar-content: calc(var(--sidebar-open) - var(--marker-size) - var(--sidebar-border));
+
+    height: 100vh; max-height: 100vh; min-height: 100vh;
+    width: 100vw; max-width: 100vw;
+    display: grid;
+    grid-template-columns: min-content 1fr;
+    grid-template-rows: min-content 1fr min-content;
+    grid-template-areas: "header header"
+                         "sidebar map"
+                         "footer footer";
+    box-sizing: border-box;
+  }
+  .side_bar_page > header,
+  .side_bar_page > footer {
+    color: white;
+    background-color: #161680;
+    padding: 1em;
+  }
+  .side_bar_page > header > * { display: inline-block; padding: 0 1em; margin: 0; }
+  .side_bar_page > footer { font-size: .8rem; grid-area: footer; }
+  .subtitle { color: #cdd3ff; font-style: italic; }
+
+  .side_bar {
+    grid-area: sidebar;
+    margin-left: 0;
+    box-shadow: 0 0 10px black;
+    transition: width 0.2s ease-in-out;
+    min-height: 100%;
+    background-color: wheat;
+    box-sizing: border-box;
+    width: var(--sidebar-closed);
+    overflow: hidden auto;
+    position: relative;
+  }
+  .side_bar:has(details:open) { width: var(--sidebar-open); }
+  .side_bar h2 { font-weight: bold; font-size: 1rem; margin: 0 0 0.3em 0; }
+  .side_bar details {
+    width: var(--sidebar-content);
+  }
+  .side_bar summary { width: var(--marker-size); position: relative; }
+  .side_bar summary > svg {
+    display: block;
+    width: var(--marker-size);
+    height: var(--marker-size);
+    cursor: pointer;
+  }
+  .side_bar details:open summary > svg { background-color: rgba(0, 0, 0, 0.2); }
+  .side_bar details > div {
+    border-left: var(--sidebar-border) solid rgba(0, 0, 0, 0.2);
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: var(--marker-size);
+    width: var(--sidebar-content);
+    padding: 9px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .side_bar summary::marker { content: ""; }
+  .side_bar hr { width: 100%; }
+  .side_bar input, .side_bar label { display: block; width: 100%; margin-bottom: 1ex; }
+  .side_bar a { color: #161680; }
+
+  .main_content {
+    grid-area: map;
+    overflow: auto;
+    display: flex;
+    gap: 16px;
+    padding: 20px;
+    position: relative;
+  }
+
+  /* --- map placeholder (backdrop only) --- */
+  .map_placeholder {
+    flex: 1;
+    position: relative;
+    min-height: 300px;
+    border-radius: 8px;
+    overflow: hidden;
+    background: repeating-linear-gradient(45deg, #4a566b 0 12px, #434c5e 12px 24px);
+  }
+  .map_placeholder .fog {
+    position: absolute; inset: 0;
+    background: radial-gradient(circle at 62% 38%, rgba(0,0,0,0) 0 130px, rgba(0,0,0,.88) 131px);
+  }
+  .dot {
+    position: absolute; width: 18px; height: 18px; border-radius: 50%;
+    border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.6);
+  }
+  .map_placeholder .caption {
+    position: absolute; left: 10px; bottom: 8px; color: #d8dee9; font-size: .8rem;
+  }
+
+  /* --- player view mock --- */
+  .player_mock { width: 250px; display: flex; flex-direction: column; gap: 8px; }
+  .player_mock h2 { font-size: 1rem; margin: 0; }
+  .player_mock .note { font-size: .8rem; color: #555; margin: 0; }
+  .phone {
+    border: 10px solid #161680; border-radius: 28px; height: 380px;
+    position: relative; overflow: hidden; background: #434c5e;
+  }
+  .mini_map {
+    position: absolute; inset: 0;
+    background: radial-gradient(circle at 55% 45%, rgba(0,0,0,0) 0 70px, rgba(0,0,0,.9) 71px),
+                repeating-linear-gradient(45deg, #4a566b 0 12px, #434c5e 12px 24px);
+  }
+  #toast_host { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; flex-direction: column; gap: 6px; }
+  .toast {
+    background: #fff; border-left: 4px solid #161680; border-radius: 8px;
+    padding: 6px 10px; box-shadow: 0 2px 8px rgba(0,0,0,.4);
+    opacity: 0; transform: translateY(-12px); transition: .3s ease-out;
+    display: flex; align-items: baseline; gap: .5em; font-size: .9rem;
+  }
+  .toast.show { opacity: 1; transform: none; }
+  .toast .big { font-size: 1.3rem; font-weight: bold; margin-left: auto; }
+  .toast.crit { border-color: #e6b800; background: #fff8dc; }
+  .toast.fail { border-color: #8a3d30; background: #f3e5e1; }
+
+  /* --- dice tab --- */
+  .dice_selector {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+  }
+  .die_btn {
+    background: none; border: none; padding: 2px; border-radius: 6px;
+    display: flex; flex-direction: column; align-items: center;
+    font-size: .75rem; color: #000;
+  }
+  .die_btn svg { width: 100%; height: auto; }
+  .die_btn.sel { background: rgba(0, 0, 0, 0.2); }
+
+  .row { display: flex; align-items: center; gap: 4px; }
+  .row input { width: 3.5em !important; text-align: center; }
+  .row button { width: 2em; height: 2em; }
+
+  #roll_btn {
+    font-size: 1.1rem; padding: .4em; border-radius: 8px;
+    border: 2px solid #333; background: #161680; color: #fff;
+  }
+  #roll_btn:disabled { opacity: .5; cursor: default; }
+
+  #dice_area {
+    display: flex; flex-wrap: wrap; gap: 8px;
+    min-height: 60px; margin-top: 8px;
+  }
+  .die { width: 56px; height: 56px; }
+  .die svg, .die_btn svg, #quick_icon svg { display: block; }
+  .die svg polygon, .die svg rect,
+  .die_btn svg polygon, .die_btn svg rect,
+  #quick_icon svg polygon, #quick_icon svg rect {
+    fill: #fffdf5; stroke: #333; stroke-width: 4;
+  }
+  .die svg polygon.over, .die_btn svg polygon.over, #quick_icon svg polygon.over {
+    stroke: wheat; /* fake overlap edge on the d100 double kite */
+  }
+  .die svg text, #quick_icon svg text {
+    fill: #222; font-weight: bold; font-family: sans-serif;
+    text-anchor: middle; dominant-baseline: central;
+  }
+  .die.rolling { animation: tumble .4s ease-in-out infinite; }
+  .die.land { animation: land .35s cubic-bezier(.2, 1.4, .4, 1); }
+  .die.crit svg polygon, .die.crit svg rect { fill: #ffd75e; }
+  .die.crit { filter: drop-shadow(0 0 6px #f0c040); }
+  .die.fail svg polygon, .die.fail svg rect { fill: #c9a5a0; }
+  @keyframes tumble {
+    0%   { transform: translateY(0) rotate(0deg); }
+    30%  { transform: translateY(-22%) rotate(24deg); }
+    60%  { transform: translateY(0) rotate(-18deg); }
+    80%  { transform: translateY(-8%) rotate(8deg); }
+    100% { transform: translateY(0) rotate(0deg); }
+  }
+  @keyframes land {
+    0%   { transform: scale(1.2, .7); }
+    55%  { transform: scale(.92, 1.1); }
+    100% { transform: scale(1, 1); }
+  }
+
+  #dice_total .total { font-size: 2rem; font-weight: bold; }
+  #dice_total .formula { color: #555; font-size: .85rem; }
+
+  #history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  #history li {
+    display: flex; gap: .5em; align-items: baseline;
+    background: rgba(255, 255, 255, .55); border-radius: 6px; padding: 2px 6px;
+    animation: slidein .3s ease-out;
+  }
+  #history li .who { font-size: .75rem; color: #555; }
+  #history li .f { flex: 1; }
+  #history li .t { font-weight: bold; }
+  #history li.crit .t { color: #9a6b00; }
+  #history li.fail .t { color: #8a3d30; }
+  @keyframes slidein { from { transform: translateX(-8px); opacity: 0; } }
+
+  /* last total as a badge on the tab icon in the rail */
+  #dice_tab summary { position: relative; }
+  .badge {
+    position: absolute; top: 0; right: 2px; z-index: 2;
+    background: #161680; color: #fff; border-radius: 1em;
+    min-width: 1.4em; text-align: center; padding: 0 .25em;
+    font-size: .8rem; font-weight: bold;
+  }
+
+  /* quick re-roll floating button on the map */
+  #quick_roll {
+    position: absolute; left: 16px; bottom: 16px;
+    width: 56px; height: 56px; border-radius: 50%;
+    border: 2px solid #333; background: #fffdf5;
+    box-shadow: 0 2px 8px rgba(0,0,0,.4);
+  }
+  #quick_roll:disabled { opacity: .6; cursor: default; }
+  #quick_icon { display: block; width: 70%; height: 70%; margin: 15% 0 0 15%; }
+  #quick_badge {
+    position: absolute; top: -6px; right: -6px;
+    background: #161680; color: #fff; border-radius: 1em;
+    min-width: 1.4em; text-align: center; padding: 0 .3em;
+    font-size: .85rem; font-weight: bold;
+  }
+
+  @media (max-width: 700px) {
+    .main_content { flex-direction: column; }
+    .player_mock { width: auto; }
+    .phone { height: 260px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .die.rolling, .die.land, #history li, .toast { animation: none; transition: none; }
+  }
+</style>
+</head>
+<body>
+<div class="side_bar_page">
+  <header>
+    <h1>Fog of Dungeons</h1>
+    <span class="subtitle">UI sketch — dice tab</span>
+  </header>
+
+  <div class="side_bar">
+    <details name="side_bar">
+      <summary aria-label="navigation">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="24px" width="24px" fill="#000">
+          <title>Navigation</title>
+          <path d="M20.5,3l-0.16,0.03L15,5.1L9,3L3.36,4.9C3.15,4.97 3,5.15 3,5.38V20.5C3,20.78 3.22,21 3.5,21l0.16-0.03L9,18.9l6,2.1l5.64-1.9C20.85,19.03 21,18.85 21,18.62V3.5C21,3.22 20.78,3 20.5,3ZM15,19l-6-2.11V5l6,2.11V19Z"/>
+        </svg>
+      </summary>
+      <div>
+        <h2>Navigation</h2>
+        <a href="#">Back to home page</a>
+        <label>Current map:
+          <select><option>Crypt of the Fallen King</option></select>
+        </label>
+      </div>
+    </details>
+
+    <details name="side_bar">
+      <summary aria-label="markers">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="24px" width="24px" fill="#000">
+          <title>Markers</title>
+          <path d="M13.41,11.41Q14,10.83 14,10q0-0.83-0.59-1.41T12,8T10.59,8.59T10,10t0.59,1.41T12,12t1.41-0.59ZM12,19.35q3.05-2.8 4.53-5.09Q18,11.98 18,10.2q0-2.73-1.74-4.46Q14.53,4 12,4T7.74,5.74Q6,7.47 6,10.2q0,1.78 1.48,4.06T12,19.35ZM12,22q-4.02-3.43-6.01-6.36T4,10.2Q4,6.45 6.41,4.22T12,2t5.59,2.22T20,10.2q0,2.5-1.99,5.44Q16.03,18.58 12,22Zm0-12Z"/>
+        </svg>
+      </summary>
+      <div>
+        <h2>Markers</h2>
+        <div>Drag a marker or double click to add.</div>
+        <button disabled>Clear all markers</button>
+      </div>
+    </details>
+
+    <details name="side_bar" open="open" id="dice_tab">
+      <summary aria-label="dice">
+        <span class="badge" id="tab_badge" hidden></span>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="24px" width="24px">
+          <title>Dice</title>
+          <g fill="none" stroke="#000" stroke-width="1.6" stroke-linejoin="round">
+            <path d="M12 2.5 21 7.75 V16.25 L12 21.5 3 16.25 V7.75 Z"/>
+            <path d="M12 8 17.5 11.2 M12 8 6.5 11.2 M12 8 V14"/>
+          </g>
+        </svg>
+      </summary>
+      <div>
+        <h2>Dice</h2>
+        <div class="dice_selector" id="dice_selector"></div>
+        <label class="row">Count:
+          <button type="button" id="count_dec" title="One less die">−</button>
+          <input id="count" type="number" min="1" max="12" value="1">
+          <button type="button" id="count_inc" title="One more die">+</button>
+        </label>
+        <label class="row">Modifier:
+          <input id="mod" type="number" min="-10" max="10" value="0">
+        </label>
+        <button id="roll_btn" type="button">Roll</button>
+        <div id="dice_area" aria-live="polite"></div>
+        <div id="dice_total" hidden>
+          <span class="total"></span>
+          <span class="formula"></span>
+        </div>
+        <h2>History</h2>
+        <ul id="history"></ul>
+      </div>
+    </details>
+
+    <details name="side_bar">
+      <summary aria-label="connection">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="24px" width="24px" fill="#000">
+          <title>Connection</title>
+          <path d="M6.5,20q-2.27,0-3.89-1.57T1,14.58q0-1.95 1.18-3.47T5.25,9.15q0.63-2.3 2.5-3.72T12,4q2.93,0 4.96,2.04T19,11q1.73,0.2 2.86,1.49T23,15.5q0,1.88-1.31,3.19T18.5,20H13q-0.82,0-1.41-0.59T11,18V12.85L9.4,14.4L8,13l4-4l4,4l-1.4,1.4L13,12.85V18h5.5q1.05,0 1.78-0.73T21,15.5t-0.72-1.78T18.5,13H17V11q0-2.08-1.46-3.54T12,6Q9.93,6 8.46,7.46T7,11H6.5q-1.45,0-2.47,1.02T3,14.5t1.03,2.48T6.5,18H9v2H6.5ZM12,13Z"/>
+        </svg>
+      </summary>
+      <div>
+        <h2>Connection</h2>
+        <label>Server status:
+          <input type="text" readonly value="connected">
+        </label>
+        <label>Players connected:
+          <input type="text" class="align_right" readonly value="4">
+        </label>
+      </div>
+    </details>
+  </div>
+
+  <div class="main_content">
+    <div class="map_placeholder">
+      <div class="fog"></div>
+      <span class="dot" style="left:58%; top:32%; background:#d94f4f;"></span>
+      <span class="dot" style="left:66%; top:42%; background:#4fae5d;"></span>
+      <span class="dot" style="left:60%; top:47%; background:#4f7dd9;"></span>
+      <span class="caption">map placeholder — not part of the sketch</span>
+    </div>
+    <aside class="player_mock">
+      <h2>Player view</h2>
+      <div class="phone">
+        <div class="mini_map"></div>
+        <div id="toast_host"></div>
+      </div>
+      <p class="note">Players get a toast when anyone rolls (here: the master).</p>
+    </aside>
+    <button id="quick_roll" type="button" title="Roll again" disabled>
+      <span id="quick_icon"></span>
+      <span id="quick_badge" hidden></span>
+    </button>
+  </div>
+
+  <footer>
+    Static mockup for design discussion — no server, no state.
+    Only the dice tab, the quick-roll button and the player toast are interactive.
+    Styles trimmed from go/ui/shared.css.
+  </footer>
+</div>
+
+<script>
+'use strict';
+
+const SIDES = [4, 6, 8, 10, 12, 20, 100];
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// Polygon silhouettes in a 100x100 viewBox; ty is the y of the centered number.
+const DICE = {
+  4:   { poly: '50,6 96,92 4,92', ty: 64 },
+  6:   { rect: true, ty: 50 },
+  8:   { poly: '50,4 96,50 50,96 4,50', ty: 50 },
+  10:  { poly: '50,4 96,38 50,96 4,38', ty: 52 },
+  12:  { poly: '50,4 96,38 78,96 22,96 4,38', ty: 56 },
+  20:  { poly: '28,4 72,4 96,50 72,96 28,96 4,50', ty: 50 },
+  100: { double: ['50,4 92,42 50,96 8,42', '50,96 8,58 50,4 92,58'], ty: 50 },
+};
+
+function dieSVG(sides, value) {
+  const d = DICE[sides];
+  let shape;
+  if (d.rect) {
+    shape = '<rect x="8" y="8" width="84" height="84" rx="10"/>';
+  } else if (d.double) {
+    shape = `<polygon points="${d.double[0]}"/><polygon class="over" points="${d.double[1]}"/>`;
+  } else {
+    shape = `<polygon points="${d.poly}"/>`;
+  }
+  let text = '';
+  if (value != null) {
+    const len = String(value).length;
+    const fs = len >= 3 ? 18 : (len === 2 ? 23 : 27);
+    text = `<text x="50" y="${d.ty}" font-size="${fs}">${value}</text>`;
+  }
+  const label = value == null ? `d${sides}` : `d${sides} showing ${value}`;
+  return `<svg viewBox="0 0 100 100" role="img" aria-label="${label}">${shape}${text}</svg>`;
+}
+
+let selected = 20;
+let rolling = false;
+let toastTimer = 0;
+
+const $ = (id) => document.getElementById(id);
+const selector = $('dice_selector');
+const countInput = $('count');
+const modInput = $('mod');
+const rollBtn = $('roll_btn');
+const quickRoll = $('quick_roll');
+
+for (const s of SIDES) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'die_btn' + (s === selected ? ' sel' : '');
+  b.dataset.sides = s;
+  b.title = s === 100 ? 'd100 (percentile)' : `d${s}`;
+  b.innerHTML = dieSVG(s, null) + `<span>${s === 100 ? 'd%' : 'd' + s}</span>`;
+  b.addEventListener('click', () => {
+    selected = s;
+    selector.querySelectorAll('.die_btn').forEach((x) => x.classList.toggle('sel', x === b));
+    $('quick_icon').innerHTML = dieSVG(selected, null);
+  });
+  selector.appendChild(b);
+}
+$('quick_icon').innerHTML = dieSVG(selected, null);
+
+function clamp(input, delta) {
+  input.value = Math.min(+input.max, Math.max(+input.min, (+input.value || 0) + delta));
+}
+$('count_dec').addEventListener('click', () => clamp(countInput, -1));
+$('count_inc').addEventListener('click', () => clamp(countInput, +1));
+
+function roll() {
+  if (rolling) return;
+  rolling = true;
+  rollBtn.disabled = true;
+
+  const n = Math.min(12, Math.max(1, Math.round(+countInput.value) || 1));
+  countInput.value = n;
+  const m = Math.min(10, Math.max(-10, Math.round(+modInput.value) || 0));
+  modInput.value = m;
+
+  const results = Array.from({ length: n }, () => 1 + Math.floor(Math.random() * selected));
+
+  const area = $('dice_area');
+  $('dice_total').hidden = true;
+  area.innerHTML = '';
+  const els = results.map((v, i) => {
+    const el = document.createElement('div');
+    el.className = 'die rolling';
+    el.style.animationDelay = (i * 0.12) + 's';
+    el.innerHTML = dieSVG(selected, REDUCED ? v : 1);
+    area.appendChild(el);
+    return el;
+  });
+
+  const settle = (el, v) => {
+    el.classList.remove('rolling');
+    el.innerHTML = dieSVG(selected, v);
+    el.classList.add('land');
+    if (v === selected) el.classList.add('crit');
+    if (v === 1) el.classList.add('fail');
+  };
+
+  if (REDUCED) {
+    els.forEach((el, i) => settle(el, results[i]));
+    finish(results, m);
+    return;
+  }
+
+  const timers = els.map((el) => setInterval(() => {
+    el.querySelector('text').textContent = 1 + Math.floor(Math.random() * selected);
+  }, 75));
+
+  els.forEach((el, i) => setTimeout(() => {
+    clearInterval(timers[i]);
+    settle(el, results[i]);
+  }, 620 + i * 120));
+
+  setTimeout(() => finish(results, m), 620 + (n - 1) * 120 + 450);
+}
+
+function finish(results, m) {
+  const total = results.reduce((a, b) => a + b, 0) + m;
+  const formula = `${results.length}d${selected}` + (m ? (m > 0 ? `+${m}` : `${m}`) : '');
+  const detail = results.join(' + ') + (m ? (m > 0 ? ` + ${m}` : ` − ${-m}`) : '');
+
+  $('dice_total').querySelector('.total').textContent = total;
+  $('dice_total').querySelector('.formula').textContent = `${formula} = ${detail}`;
+  $('dice_total').hidden = false;
+
+  addHistory(formula, total, results);
+  showToast(formula, total, results);
+
+  for (const id of ['tab_badge', 'quick_badge']) {
+    $(id).textContent = total;
+    $(id).hidden = false;
+  }
+  quickRoll.disabled = false;
+
+  rolling = false;
+  rollBtn.disabled = false;
+}
+
+function addHistory(formula, total, results) {
+  const ul = $('history');
+  const li = document.createElement('li');
+  if (results.includes(selected)) li.classList.add('crit');
+  if (results.includes(1)) li.classList.add('fail');
+  li.innerHTML = `<span class="who">Master</span><span class="f">${formula}</span><span class="t">${total}</span>`;
+  ul.prepend(li);
+  while (ul.children.length > 5) ul.lastChild.remove();
+}
+
+function showToast(formula, total, results) {
+  const host = $('toast_host');
+  host.innerHTML = '';
+  const t = document.createElement('div');
+  t.className = 'toast show';
+  if (results.includes(selected)) t.classList.add('crit');
+  if (results.includes(1)) t.classList.add('fail');
+  t.innerHTML = `Master rolled <b>${formula}</b><span class="big">${total}</span>`;
+  host.appendChild(t);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    t.classList.remove('show');
+    setTimeout(() => t.remove(), 400);
+  }, 5000);
+}
+
+rollBtn.addEventListener('click', roll);
+quickRoll.addEventListener('click', roll);
+for (const input of [countInput, modInput]) {
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') roll(); });
+}
+</script>
+</body>
+</html>
